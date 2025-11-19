@@ -15,6 +15,9 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
+    <!-- Socket.io Client for Multiplayer -->
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+
     <!-- Modular CSS -->
     <link rel="stylesheet" href="css/global.css">
     <link rel="stylesheet" href="css/mobile-controls.css">
@@ -2996,6 +2999,20 @@
 
             <!-- Action Grid -->
             <div class="action-grid">
+                <!-- Primary Action: Play Online -->
+                <button class="action-card primary-action multiplayer-action" id="playOnlineBtn">
+                    <div class="action-icon">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                        </svg>
+                    </div>
+                    <div class="action-content">
+                        <div class="action-title">🌐 PLAY ONLINE</div>
+                        <div class="action-subtitle">Find match with other players</div>
+                    </div>
+                </button>
+
                 <!-- Primary Action -->
                 <button class="action-card primary-action" id="startGameBtn">
                     <div class="action-icon">
@@ -3005,7 +3022,7 @@
                     </div>
                     <div class="action-content">
                         <div class="action-title">START GAME</div>
-                        <div class="action-subtitle">Begin from Wave 1</div>
+                        <div class="action-subtitle">Begin from Wave 1 (Solo)</div>
                     </div>
                 </button>
 
@@ -3317,6 +3334,18 @@
             <div class="hud-label">SCORE</div>
             <div class="hud-value" id="scoreDisplay">0</div>
         </div>
+        
+        <!-- Network Status (Multiplayer) -->
+        <div id="networkStatus" class="network-status" style="display: none;">
+            <span id="pingIndicator" class="ping-indicator">
+                <span class="ping-dot">🟢</span>
+                <span id="pingValue">0</span>ms
+            </span>
+            <span id="playersCount" class="players-count">
+                <span class="players-icon">👥</span>
+                <span id="playerCountValue">1</span>/10
+            </span>
+        </div>
     </div>
 
     <!-- MINIMAP - Top Right Corner (50% size) -->
@@ -3334,8 +3363,144 @@
         border: 2px solid rgba(0, 255, 255, 0.6);
     "></canvas>
 
-    <!-- DEBUG BUTTON - TOP RIGHT -->
-    <button id="debugPauseBtn" style="position:unset!important;top:90%!important;right:43%!important;width:60px!important;height:60px!important;background:red!important;color:white!important;border:3px solid yellow!important;border-radius:50%!important;z-index:99999!important;font-size:24px!important;font-weight:bold!important;cursor:pointer!important;">⏸</button>
+    <!-- DEBUG BUTTON - MOBILE OPTIMIZED (Bottom Left) -->
+    <button id="debugPauseBtn" style="
+        position: fixed !important;
+        bottom: 20px !important;
+        left: 20px !important;
+        width: 70px !important;
+        height: 70px !important;
+        background: linear-gradient(135deg, #ff0044, #ff4488) !important;
+        color: white !important;
+        border: 3px solid #ffff00 !important;
+        border-radius: 50% !important;
+        z-index: 99999 !important;
+        font-size: 32px !important;
+        font-weight: bold !important;
+        cursor: pointer !important;
+        box-shadow: 0 4px 15px rgba(255, 255, 0, 0.5) !important;
+        touch-action: manipulation !important;
+    ">🐛</button>
+
+    <!-- DEBUG PANEL - MOBILE OPTIMIZED -->
+    <div id="debugPanel" style="
+        position: fixed;
+        bottom: 100px;
+        
+        left: 10px;
+        right: 10px;
+        max-width: 75%;
+        max-height: 60%;
+        background: rgba(0, 0, 0, 0.95);
+        border: 3px solid #00ffff;
+        border-radius: 15px;
+        padding: 20px;
+        color: #00ffff;
+        font-family: 'Orbitron', monospace;
+        font-size: 14px;
+        z-index: 99998;
+        display: flex;
+        box-shadow: 0 0 30px rgba(0, 255, 255, 0.5);
+    ">
+        <h3 style="
+            margin: 0 0 15px 0;
+            color: #00ff00;
+            font-size: 20px;
+            text-align: center;
+            text-shadow: 0 0 10px #00ff00;
+        ">🛠️ DEBUG PANEL</h3>
+        
+        <button id="debugToggleCollisions" style="
+            width: 100%;
+            padding: 15px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #001a1a, #003333);
+            color: #00ffff;
+            border: 2px solid #00ffff;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Orbitron', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            touch-action: manipulation;
+            box-shadow: 0 2px 10px rgba(0, 255, 255, 0.3);
+        ">🎯 Toggle Collisions</button>
+        
+        <button id="debugFreezeEnemies" style="
+            width: 100%;
+            padding: 15px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #001a1a, #003333);
+            color: #00ffff;
+            border: 2px solid #00ffff;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Orbitron', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            touch-action: manipulation;
+            box-shadow: 0 2px 10px rgba(0, 255, 255, 0.3);
+        ">❄️ Freeze Enemies</button>
+        
+        <button id="debugAddEnemy" style="
+            width: 100%;
+            padding: 15px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #001a00, #003300);
+            color: #00ff00;
+            border: 2px solid #00ff00;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Orbitron', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            touch-action: manipulation;
+            box-shadow: 0 2px 10px rgba(0, 255, 0, 0.3);
+        ">➕ Add Enemy</button>
+        
+        <button id="debugRemoveEnemy" style="
+            width: 100%;
+            padding: 15px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #1a1a00, #333300);
+            color: #ffff00;
+            border: 2px solid #ffff00;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Orbitron', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            touch-action: manipulation;
+            box-shadow: 0 2px 10px rgba(255, 255, 0, 0.3);
+        ">➖ Remove Enemy</button>
+        
+        <button id="debugClearEnemies" style="
+            width: 100%;
+            padding: 15px;
+            margin: 8px 0;
+            background: linear-gradient(135deg, #1a0000, #330000);
+            color: #ff0044;
+            border: 2px solid #ff0044;
+            border-radius: 10px;
+            cursor: pointer;
+            font-family: 'Orbitron', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            touch-action: manipulation;
+            box-shadow: 0 2px 10px rgba(255, 0, 68, 0.3);
+        ">🗑️ Clear All Enemies</button>
+        
+        <div id="debugStats" style="
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 2px solid #00ffff;
+            font-size: 14px;
+            text-align: center;
+        ">
+            <div style="margin: 5px 0;">Enemies: <span id="debugEnemyCount" style="color: #ff0044; font-weight: bold;">0</span></div>
+            <div style="margin: 5px 0;">FPS: <span id="debugFPS" style="color: #00ff00; font-weight: bold;">60</span></div>
+        </div>
+    </div>
 
     <!-- Mobile Controls -->
     <div class="mobile-controls" id="mobileControls">
@@ -3486,6 +3651,28 @@
                     <button id="nextPageBtn" style="background: rgba(0,255,255,0.2); border: 1px solid #00ffff; color: #00ffff; padding: 5px 12px; border-radius: 5px; cursor: pointer; font-size: 14px; transition: all 0.3s;">►</button>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- Multiplayer Matchmaking Screen -->
+    <div id="matchmakingScreen" class="screen-overlay" style="display: none;">
+        <div class="matchmaking-container">
+            <h2 class="matchmaking-title">🔍 SEARCHING FOR MATCH...</h2>
+            <div class="loading-spinner"></div>
+            <p class="matchmaking-info">Finding players at your level...</p>
+            <p class="queue-info">Players in queue: <span id="queueCount">0</span></p>
+            <button id="btnCancelMatchmaking" class="cancel-btn">CANCEL</button>
+        </div>
+    </div>
+
+    <!-- Multiplayer Lobby Screen -->
+    <div id="lobbyScreen" class="screen-overlay" style="display: none;">
+        <div class="lobby-container">
+            <h2 class="lobby-title">🎯 MATCH FOUND!</h2>
+            <div id="playersList" class="players-list">
+                <!-- Players populated dynamically -->
+            </div>
+            <p class="lobby-status">Match starting in <span id="countdown">3</span>...</p>
         </div>
     </div>
 
@@ -4273,6 +4460,148 @@
             selectedMapType = firstCard.getAttribute('data-map-type');
         }
     };
+
+    // ==================== MULTIPLAYER UI HANDLERS ====================
+    const playOnlineBtn = document.getElementById('playOnlineBtn');
+    const matchmakingScreen = document.getElementById('matchmakingScreen');
+    const lobbyScreen = document.getElementById('lobbyScreen');
+    const btnCancelMatchmaking = document.getElementById('btnCancelMatchmaking');
+    const networkStatus = document.getElementById('networkStatus');
+
+    // Play Online Button
+    if (playOnlineBtn) {
+        playOnlineBtn.onclick = async function() {
+            vibrateButton(30);
+            
+            // Verificar autenticación
+            if (!window.firebaseHandler.currentUser && !window.isGuestMode) {
+                alert('⚠️ Please log in first to play online');
+                return;
+            }
+            
+            try {
+                // Inicializar multijugador
+                const success = await window.initMultiplayer();
+                if (!success) {
+                    alert('❌ Could not connect to game server');
+                    return;
+                }
+                
+                // Mostrar pantalla de matchmaking
+                showMatchmakingScreen();
+                
+                // Buscar partida
+                const userLevel = window.firebaseHandler ? window.firebaseHandler.maxLevelReached : 1;
+                window.networkHandler.findMatch(userLevel);
+                window.multiplayerState.isMatchmaking = true;
+                
+            } catch (error) {
+                console.error('❌ Error starting online match:', error);
+                alert('❌ Error connecting to server: ' + error.message);
+            }
+        };
+    }
+
+    // Cancel Matchmaking Button
+    if (btnCancelMatchmaking) {
+        btnCancelMatchmaking.onclick = function() {
+            vibrateButton(20);
+            if (window.networkHandler) {
+                window.networkHandler.cancelMatchmaking();
+            }
+            window.multiplayerState.isMatchmaking = false;
+            hideMatchmakingScreen();
+        };
+    }
+
+    // Show Matchmaking Screen
+    window.showMatchmakingScreen = function() {
+        matchmakingScreen.style.display = 'flex';
+        document.getElementById('startMenu').style.display = 'none';
+    };
+
+    // Hide Matchmaking Screen
+    window.hideMatchmakingScreen = function() {
+        matchmakingScreen.style.display = 'none';
+        document.getElementById('startMenu').style.display = 'flex';
+    };
+
+    // Show Lobby Screen
+    window.showLobbyScreen = function(matchData) {
+        matchmakingScreen.style.display = 'none';
+        lobbyScreen.style.display = 'flex';
+        
+        // Populate players list
+        const playersList = document.getElementById('playersList');
+        playersList.innerHTML = '';
+        
+        matchData.players.forEach(player => {
+            const playerItem = document.createElement('div');
+            playerItem.className = 'player-item';
+            playerItem.innerHTML = `
+                <img class="player-avatar" src="${player.photoURL || 'guest_user_logo.png'}" alt="${player.displayName}">
+                <span class="player-name">${player.displayName || 'Player'}</span>
+                <span class="player-level">Lv ${player.level}</span>
+            `;
+            playersList.appendChild(playerItem);
+        });
+        
+        // Countdown
+        let countdown = 3;
+        const countdownEl = document.getElementById('countdown');
+        const countdownInterval = setInterval(() => {
+            countdown--;
+            countdownEl.textContent = countdown;
+            if (countdown <= 0) {
+                clearInterval(countdownInterval);
+            }
+        }, 1000);
+    };
+
+    // Hide Lobby Screen
+    window.hideLobbyScreen = function() {
+        lobbyScreen.style.display = 'none';
+    };
+
+    // Update Network Status HUD
+    if (networkStatus) {
+        setInterval(() => {
+            if (window.multiplayerState && window.multiplayerState.enabled && window.multiplayerState.connected) {
+                networkStatus.style.display = 'flex';
+                
+                // Update ping
+                if (window.networkHandler) {
+                    window.networkHandler.sendPing();
+                    const ping = window.networkHandler.getPing();
+                    document.getElementById('pingValue').textContent = ping;
+                    
+                    // Update ping color
+                    const pingDot = document.querySelector('.ping-dot');
+                    if (ping < 50) {
+                        pingDot.textContent = '🟢';
+                    } else if (ping < 100) {
+                        pingDot.textContent = '🟡';
+                    } else {
+                        pingDot.textContent = '🔴';
+                    }
+                    
+                    // Update player count
+                    const playerCount = window.networkHandler.remotePlayers.size + 1;
+                    document.getElementById('playerCountValue').textContent = playerCount;
+                }
+            } else {
+                networkStatus.style.display = 'none';
+            }
+        }, 1000);
+    }
+
+    // Notification helper
+    function showNotification(message) {
+        // Simple console notification for now
+        // TODO: Implement toast notifications
+        console.log('📢', message);
+    }
+    window.showNotification = showNotification;
 
     // Selección de tipo de mapa
     mapTypesGrid.addEventListener('click', function(e) {
@@ -5728,21 +6057,98 @@
     <!-- DEBUG PAUSE BUTTON SCRIPT -->
     <script>
         const debugPauseBtn = document.getElementById('debugPauseBtn');
+        const debugPanel = document.getElementById('debugPanel');
         let debugPaused = false;
 
+        // Toggle debug panel visibility
         debugPauseBtn.addEventListener('click', () => {
-            vibrateButton(50); // ✅ Vibración al pausar debug
+            vibrateButton(50);
             debugPaused = !debugPaused;
 
             if (debugPaused) {
+                debugPanel.style.display = 'block';
+                window.debugMode.enabled = true;
+                debugPauseBtn.textContent = '▶';
+                debugPauseBtn.style.background = 'green';
+                console.log('🛠️ Debug mode enabled');
+            } else {
+                debugPanel.style.display = 'none';
+                window.debugMode.enabled = false;
+                debugPauseBtn.textContent = '⏸';
+                debugPauseBtn.style.background = 'red';
+                console.log('🛠️ Debug mode disabled');
+            }
+        });
+
+        // Debug panel controls
+        document.getElementById('debugToggleCollisions').addEventListener('click', () => {
+            window.debugMode.showCollisions = !window.debugMode.showCollisions;
+            const btn = document.getElementById('debugToggleCollisions');
+            btn.textContent = window.debugMode.showCollisions ? '✅ Collisions ON' : '🎯 Toggle Collisions';
+            console.log('Debug: Show collisions:', window.debugMode.showCollisions);
+        });
+
+        document.getElementById('debugFreezeEnemies').addEventListener('click', () => {
+            window.debugMode.enemiesFrozen = !window.debugMode.enemiesFrozen;
+            const btn = document.getElementById('debugFreezeEnemies');
+            btn.textContent = window.debugMode.enemiesFrozen ? '🔥 Unfreeze Enemies' : '❄️ Freeze Enemies';
+            console.log('Debug: Enemies frozen:', window.debugMode.enemiesFrozen);
+        });
+
+        document.getElementById('debugAddEnemy').addEventListener('click', () => {
+            if (window.spawnEnemy && window.player) {
+                const angle = Math.random() * Math.PI * 2;
+                const distance = 300;
+                window.spawnEnemy(
+                    window.player.x + Math.cos(angle) * distance,
+                    window.player.y + Math.sin(angle) * distance
+                );
+                console.log('Debug: Added enemy');
+            }
+        });
+
+        document.getElementById('debugRemoveEnemy').addEventListener('click', () => {
+            if (window.enemies && window.enemies.length > 0) {
+                window.enemies.pop();
+                console.log('Debug: Removed enemy');
+            }
+        });
+
+        document.getElementById('debugClearEnemies').addEventListener('click', () => {
+            if (window.enemies) {
+                window.enemies.length = 0;
+                console.log('Debug: Cleared all enemies');
+            }
+        });
+
+        // Update debug stats every frame
+        setInterval(() => {
+            if (window.debugMode && window.debugMode.enabled && window.enemies) {
+                const enemyCountEl = document.getElementById('debugEnemyCount');
+                if (enemyCountEl) {
+                    enemyCountEl.textContent = window.enemies.length;
+                }
+            }
+        }, 100);
+
+        console.log('🐛 Debug pause button initialized - Click red button to pause and inspect');
+    </script>
+
+    <!-- DEBUG PAUSE BUTTON SCRIPT (Legacy) -->
+    <script>
+        // Backup legacy functionality
+        const debugPauseBtnLegacy = document.getElementById('debugPauseBtn');
+        let debugPausedLegacy = false;
+
+        debugPauseBtnLegacy.addEventListener('dblclick', () => {
+            debugPausedLegacy = !debugPausedLegacy;
+
+            if (debugPausedLegacy) {
                 // Pausar el juego SIN mostrar overlays
                 if (window.gameState) {
                     window.gameState.isPaused = true;
                     window.gameState.isPlaying = false;
                 }
-
-                debugPauseBtn.textContent = '▶';
-                debugPauseBtn.style.background = 'green';
 
                 console.log('🔍 ==================== DEBUG PAUSE ====================');
                 console.log('🎮 Game paused for debugging');
@@ -5973,6 +6379,7 @@
     <script src="js/config.js"></script>
     <script src="js/ui-manager.js"></script>
     <script src="js/firebase-handler.js"></script>
+    <script src="js/network-handler.js"></script>
     <script src="js/pseudo-3d-renderer.js"></script>
     <script src="js/map-system.js"></script>
     <script src="js/dynamic-joystick.js"></script>

@@ -1,3 +1,8 @@
+// ==============================
+// Camera Offset (global)
+// ==============================
+let cameraOffsetX = 0;
+let cameraOffsetY = 0;
 // ===================================
 // NEON SURVIVOR ARENA - MOBILE EDITION
 // Mobile: Dual Joystick Controls (Wild Rift Style)
@@ -391,8 +396,13 @@ const gameState = {
     }
 };
 
-// Player
+// ===================================
+// MULTIPLAYER - PLAYER STRUCTURES
+// ===================================
+
+// Local Player (este dispositivo)
 const player = {
+    id: null, // Se asigna cuando se conecta al servidor
     x: window.innerWidth / 2,
     y: window.innerHeight / 2,
     targetX: window.innerWidth / 2,
@@ -411,7 +421,28 @@ const player = {
     shootCooldown: 0,
     lastShootTime: 0,
     lastRegenTime: Date.now(),
-    moving: false
+    moving: false,
+    action: 'idle', // 'idle', 'moving', 'shooting', 'using_super'
+    displayName: 'Player',
+    photoURL: null,
+    isLocal: true
+};
+
+// Remote Players (otros jugadores en la partida)
+const remotePlayers = new Map(); // Map<playerId, RemotePlayer>
+
+// Multiplayer state
+const multiplayerState = {
+    enabled: false, // true si está en modo online
+    connected: false,
+    matchId: null,
+    isMatchmaking: false,
+    playersInMatch: 0,
+    playerSpawnIndex: 0, // Índice de spawn asignado por el servidor
+    totalPlayers: 1, // Total de jugadores en la partida
+    lastSyncTime: 0,
+    syncInterval: 50, // ms entre actualizaciones (20 FPS para red)
+    mapData: null // Datos del mapa sincronizado desde servidor
 };
 
 // Sistema de habilidades del jugador (upgrades)
@@ -489,6 +520,11 @@ let statsSnapshot = null;
 function playerShoot(x, y) {
     // Implement shooting logic here if not present
     // Example: create a bullet towards (x, y)
+    // ==============================
+    // Camera Offset (global)
+    // ==============================
+    let cameraOffsetX = 0;
+    let cameraOffsetY = 0;
     // ...existing code...
 }
 
@@ -513,8 +549,17 @@ let damageNumbers = []; // Números de daño flotantes (Fase 5)
 let collectedAbility = null;
 let lastHealthDamageTime = 0; // Para controlar el sonido de daño
 
+// Debug Mode State
+const debugMode = {
+    enabled: false,
+    showCollisions: false,
+    enemiesFrozen: false,
+    showEnemyInfo: false
+};
+
 // Expose gameState globally for pause button logic
 window.gameState = gameState;
+window.debugMode = debugMode;
 
 // Mostrar mejor puntuación en el perfil si está logado
 window.showUserBestScore = function(bestScore) {
@@ -1989,6 +2034,12 @@ function update() {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
 
+    // UPDATE MULTIPLAYER - Sync and update remote players
+    if (multiplayerState.enabled) {
+        syncLocalPlayerState();
+        updateRemotePlayers();
+    }
+
     // UPDATE AMMO SYSTEM (Brawl Stars reload)
     if (ammoSystem) {
         ammoSystem.update(performance.now());
@@ -2178,26 +2229,29 @@ function update() {
             }
         };
         setTimeout(checkModal, 1000);
-    }    // Update enemies
-    enemies.forEach(enemy => {
-        if (window.gameMapSystem) {
-            const enemyTile = window.gameMapSystem.worldToTile(enemy.x, enemy.y);
-            const playerTile = window.gameMapSystem.worldToTile(player.x, player.y);
-            // Si el jugador está en bush, modo random walk
-            if (window.gameMapSystem.isInBush(player.x, player.y)) {
-                if (!enemy.randomWalk) {
-                    enemy.randomWalk = {
-                        lastDir: null,
-                        targetTile: enemyTile
-                    };
-                }
-                // Si llegó al tile objetivo o no tiene objetivo
-                if (!enemy.randomWalk.targetTile || (enemyTile.x === enemy.randomWalk.targetTile.x && enemyTile.y === enemy.randomWalk.targetTile.y)) {
-                    // Buscar intersección
-                    const dirs = [
-                        { x: 0, y: -1 }, // N
-                        { x: 1, y: 0 },  // E
-                        { x: 0, y: 1 },  // S
+    }    
+    
+    // Update enemies (skip if frozen in debug mode)
+    if (!debugMode.enemiesFrozen) {
+        enemies.forEach(enemy => {
+            if (window.gameMapSystem) {
+                const enemyTile = window.gameMapSystem.worldToTile(enemy.x, enemy.y);
+                const playerTile = window.gameMapSystem.worldToTile(player.x, player.y);
+                // Si el jugador está en bush, modo random walk
+                if (window.gameMapSystem.isInBush(player.x, player.y)) {
+                    if (!enemy.randomWalk) {
+                        enemy.randomWalk = {
+                            lastDir: null,
+                            targetTile: enemyTile
+                        };
+                    }
+                    // Si llegó al tile objetivo o no tiene objetivo
+                    if (!enemy.randomWalk.targetTile || (enemyTile.x === enemy.randomWalk.targetTile.x && enemyTile.y === enemy.randomWalk.targetTile.y)) {
+                        // Buscar intersección
+                        const dirs = [
+                            { x: 0, y: -1 }, // N
+                            { x: 1, y: 0 },  // E
+                            { x: 0, y: 1 },  // S
                         { x: -1, y: 0 }   // W
                     ];
                     const validDirs = [];
@@ -2531,6 +2585,7 @@ function update() {
         }
         return true;
     });
+    } // End of if (!debugMode.enemiesFrozen)
 
     // Update ability pickups
     abilityPickups = abilityPickups.filter(pickup => {
@@ -3321,6 +3376,41 @@ function renderPlayer3D(ctx, player, cameraX, cameraY) {
     );
     ctx.shadowBlur = 0;
     
+    // RENDER REMOTE PLAYERS (Multiplayer)
+    if (multiplayerState.enabled) {
+        renderRemotePlayers();
+    }
+    
+    // DEBUG: Show collision boxes
+    if (debugMode.showCollisions) {
+        ctx.save();
+        ctx.strokeStyle = '#00ff00';
+        ctx.lineWidth = 2;
+        
+        // Player collision
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        
+        // Enemies collision
+        enemies.forEach(enemy => {
+            ctx.strokeStyle = enemy.isBoss ? '#ff0000' : '#ff00ff';
+            ctx.beginPath();
+            ctx.arc(enemy.x, enemy.y, enemy.radius, 0, Math.PI * 2);
+            ctx.stroke();
+        });
+        
+        // Bullets collision
+        bullets.forEach(bullet => {
+            ctx.strokeStyle = '#ffff00';
+            ctx.beginPath();
+            ctx.arc(bullet.x, bullet.y, bullet.radius, 0, Math.PI * 2);
+            ctx.stroke();
+        });
+        
+        ctx.restore();
+    }
+    
     // Restaurar transformación de zoom
     ctx.restore();
     
@@ -3774,11 +3864,31 @@ window.startGameFromMenu = function(startLevel, mapType = 'maze') {
         //console.log('🗺️ Initializing procedural map system...');
         window.gameMapSystem = new MapSystem();
         window.gameMapSystem.init(canvas);
-        window.gameMapSystem.generateMap({ algorithm: mapType });
+        if (multiplayerState.enabled && multiplayerState.mapData) {
+            // Si es multijugador y hay mapa sincronizado, cargarlo
+            window.gameMapSystem.loadMap(multiplayerState.mapData);
+        } else {
+            // Single player o sin mapa sincronizado: generar localmente
+            window.gameMapSystem.generateMap({ algorithm: mapType });
+        }
 
         // Posicionar jugador en spawn del mapa
-        const spawnPos = window.gameMapSystem.getPlayerSpawnPosition();
-        console.log('🎮 SPAWN INICIAL:', {x: spawnPos.x, y: spawnPos.y});
+        let spawnPos;
+        
+        // Si es multijugador, usar spawn único por jugador
+        if (multiplayerState.enabled && multiplayerState.totalPlayers > 1) {
+            const spawnPositions = window.gameMapSystem.getMultiplayerSpawnPositions(
+                multiplayerState.totalPlayers, 
+                8 // Distancia mínima entre spawns en tiles
+            );
+            spawnPos = spawnPositions[multiplayerState.playerSpawnIndex] || spawnPositions[0];
+            console.log(`🎮 SPAWN MULTIPLAYER (${multiplayerState.playerSpawnIndex + 1}/${multiplayerState.totalPlayers}):`, spawnPos);
+        } else {
+            // Single player - usar spawn normal
+            spawnPos = window.gameMapSystem.getPlayerSpawnPosition();
+            console.log('🎮 SPAWN INICIAL:', {x: spawnPos.x, y: spawnPos.y});
+        }
+        
         player.x = spawnPos.x;
         player.y = spawnPos.y;
         player.targetX = player.x;
@@ -3877,3 +3987,400 @@ window.getCameraZoom = function() {
 // window.setCameraZoom(2.0); // Ver el doble de mapa
 // window.setCameraZoom(1.0); // Zoom normal
 // window.setCameraZoom(3.0); // Ver el triple de mapa
+
+// ===================================
+// MULTIPLAYER - NETWORK INTEGRATION
+// ===================================
+
+/**
+ * Initialize multiplayer mode
+ */
+async function initMultiplayer() {
+    if (!window.networkHandler) {
+        console.error('❌ NetworkHandler not available');
+        return false;
+    }
+
+    try {
+        // Conectar al servidor
+        const serverUrl = 'ws://localhost:3000'; // TODO: Cambiar a URL de producción
+        await networkHandler.connect(serverUrl);
+        
+        // Configurar player ID y displayName
+        if (window.firebaseHandler && window.firebaseHandler.currentUser) {
+            player.id = window.firebaseHandler.currentUser.uid;
+            player.displayName = window.firebaseHandler.currentUser.displayName || 'Player';
+            player.photoURL = window.firebaseHandler.currentUser.photoURL;
+        } else {
+            player.id = 'guest_' + Math.random().toString(36).substr(2, 9);
+            player.displayName = 'Guest';
+        }
+        
+        // Registrar eventos de red
+        setupNetworkEvents();
+        
+        multiplayerState.enabled = true;
+        multiplayerState.connected = true;
+        
+        console.log('✅ Multiplayer initialized');
+        return true;
+        
+    } catch (error) {
+        console.error('❌ Error initializing multiplayer:', error);
+        multiplayerState.enabled = false;
+        multiplayerState.connected = false;
+        return false;
+    }
+}
+
+/**
+ * Setup network event handlers
+ */
+function setupNetworkEvents() {
+    // Match found
+    networkHandler.on('matchFound', (data) => {
+        console.log('🎯 Match found!', data);
+        multiplayerState.matchId = data.matchId;
+        multiplayerState.playersInMatch = data.players.length;
+        multiplayerState.isMatchmaking = false;
+        
+        // Mostrar lobby UI
+        if (window.showLobbyScreen) {
+            window.showLobbyScreen(data);
+        }
+    });
+    
+    // Match start
+    networkHandler.on('matchStart', (data) => {
+        console.log('🎮 Match starting!', data);
+        
+        // Guardar índice de spawn del jugador local
+        multiplayerState.playerSpawnIndex = data.playerIndex;
+        multiplayerState.totalPlayers = data.totalPlayers;
+        
+        // Guardar datos del mapa recibidos del servidor
+        if (data.mapData) {
+            console.log('🗺️ Received map data from server');
+            multiplayerState.mapData = data.mapData;
+        }
+        
+        // Inicializar jugadores remotos
+        data.players.forEach(playerData => {
+            if (playerData.id !== player.id) {
+                createRemotePlayer(playerData);
+            }
+        });
+        
+        // Iniciar juego
+        multiplayerState.playersInMatch = data.players.length;
+        startMultiplayerGame();
+    });
+    
+    // Game state updates
+    networkHandler.on('gameState', (data) => {
+        updateRemotePlayer(data.playerId, data.state);
+    });
+    
+    // Player joined
+    networkHandler.on('playerJoined', (data) => {
+        console.log('👋 Player joined:', data.displayName);
+        createRemotePlayer(data);
+        multiplayerState.playersInMatch++;
+        showNotification(`${data.displayName} joined!`);
+    });
+    
+    // Player left
+    networkHandler.on('playerLeft', (data) => {
+        console.log('👋 Player left:', data.playerId);
+        remotePlayers.delete(data.playerId);
+        multiplayerState.playersInMatch--;
+        showNotification(`${data.displayName} left`);
+    });
+    
+    // Match end
+    networkHandler.on('matchEnd', (data) => {
+        console.log('🏁 Match ended', data);
+        endMultiplayerMatch();
+    });
+    
+    // Disconnect
+    networkHandler.on('disconnect', (reason) => {
+        console.log('🔌 Disconnected:', reason);
+        multiplayerState.connected = false;
+        showNotification('⚠️ Disconnected from server');
+    });
+    
+    // Connection failed
+    networkHandler.on('connectionFailed', (error) => {
+        console.error('❌ Connection failed:', error);
+        multiplayerState.enabled = false;
+        multiplayerState.connected = false;
+        showNotification('❌ Connection failed');
+    });
+}
+
+/**
+ * Create remote player object
+ */
+function createRemotePlayer(playerData) {
+    const remotePlayer = {
+        id: playerData.id,
+        displayName: playerData.displayName || 'Player',
+        photoURL: playerData.photoURL || null,
+        level: playerData.level || 1,
+        x: playerData.state?.x || window.innerWidth / 2,
+        y: playerData.state?.y || window.innerHeight / 2,
+        targetX: playerData.state?.x || window.innerWidth / 2,
+        targetY: playerData.state?.y || window.innerHeight / 2,
+        vx: 0,
+        vy: 0,
+        angle: playerData.state?.angle || 0,
+        health: playerData.state?.health || 100,
+        maxHealth: 100,
+        action: playerData.state?.action || 'idle',
+        radius: ViewportScale.playerSize,
+        color: getRandomPlayerColor(),
+        isLocal: false,
+        lastUpdate: Date.now()
+    };
+    
+    remotePlayers.set(playerData.id, remotePlayer);
+    console.log('✅ Remote player created:', remotePlayer.displayName);
+}
+
+/**
+ * Update remote player state
+ */
+function updateRemotePlayer(playerId, state) {
+    let remotePlayer = remotePlayers.get(playerId);
+    console.log(`[MP] Recibido gameState de ${playerId}:`, state);
+    if (!remotePlayer) {
+        // Crear jugador si no existe
+        remotePlayer = {
+            id: playerId,
+            displayName: state.displayName || 'Player',
+            photoURL: state.photoURL || null,
+            level: state.level || 1,
+            x: state.x,
+            y: state.y,
+            targetX: state.x,
+            targetY: state.y,
+            vx: state.vx || 0,
+            vy: state.vy || 0,
+            angle: state.angle,
+            health: state.health,
+            maxHealth: 100,
+            action: state.action || 'idle',
+            radius: ViewportScale.playerSize,
+            color: getRandomPlayerColor(),
+            isLocal: false,
+            lastUpdate: Date.now()
+        };
+        remotePlayers.set(playerId, remotePlayer);
+        console.log(`[MP] Nuevo remotePlayer creado:`, remotePlayer);
+    }
+    // Actualizar estado (usar target para interpolación suave)
+    remotePlayer.targetX = state.x;
+    remotePlayer.targetY = state.y;
+    remotePlayer.vx = state.vx || 0;
+    remotePlayer.vy = state.vy || 0;
+    remotePlayer.angle = state.angle;
+    remotePlayer.health = state.health;
+    remotePlayer.action = state.action || 'idle';
+    remotePlayer.lastUpdate = Date.now();
+    console.log(`[MP] remotePlayers size:`, remotePlayers.size);
+}
+
+/**
+ * Send local player state to server
+ */
+function syncLocalPlayerState() {
+    if (!multiplayerState.enabled || !multiplayerState.connected) {
+        console.log('[MP] Sync blocked - enabled:', multiplayerState.enabled, 'connected:', multiplayerState.connected);
+        return;
+    }
+    if (!networkHandler || !networkHandler.isConnected) {
+        console.log('[MP] Sync blocked - networkHandler:', !!networkHandler, 'isConnected:', networkHandler?.isConnected);
+        return;
+    }
+    
+    const now = Date.now();
+    if (now - multiplayerState.lastSyncTime < multiplayerState.syncInterval) return;
+    
+    // Determinar acción actual
+    let action = 'idle';
+    if (player.moving) action = 'moving';
+    if (Date.now() - player.lastShootTime < 200) action = 'shooting';
+    if (superSystem && superSystem.isActive) action = 'using_super';
+    
+    const stateToSend = {
+        x: player.x,
+        y: player.y,
+        vx: player.targetX - player.x,
+        vy: player.targetY - player.y,
+        health: player.health,
+        angle: player.angle,
+        action: action
+    };
+    
+    console.log('[MP] Enviando estado al servidor:', stateToSend);
+    
+    // Enviar estado
+    networkHandler.sendGameState(stateToSend);
+    
+    multiplayerState.lastSyncTime = now;
+}
+
+/**
+ * Update all remote players (interpolation)
+ */
+function updateRemotePlayers() {
+    if (!multiplayerState.enabled) return;
+    
+    const now = Date.now();
+    const interpolationSpeed = 0.3; // Suavidad de interpolación
+    
+    remotePlayers.forEach((remotePlayer, playerId) => {
+        // Eliminar jugadores inactivos (sin actualización en 5 segundos)
+        if (now - remotePlayer.lastUpdate > 5000) {
+            remotePlayers.delete(playerId);
+            console.log('🗑️ Removed inactive player:', playerId);
+            return;
+        }
+        
+        // Interpolar posición para movimiento suave
+        remotePlayer.x = lerp(remotePlayer.x, remotePlayer.targetX, interpolationSpeed);
+        remotePlayer.y = lerp(remotePlayer.y, remotePlayer.targetY, interpolationSpeed);
+    });
+}
+
+/**
+ * Render remote players
+ */
+function renderRemotePlayers() {
+    if (!multiplayerState.enabled) return;
+    
+    remotePlayers.forEach((remotePlayer) => {
+        // Aplicar transformación de cámara
+        const screenX = remotePlayer.x - cameraOffsetX;
+        const screenY = remotePlayer.y - cameraOffsetY;
+        
+        // Solo renderizar si está visible
+        if (screenX < -100 || screenX > canvas.width + 100 ||
+            screenY < -100 || screenY > canvas.height + 100) {
+            return;
+        }
+        
+        // Dibujar jugador remoto
+        ctx.save();
+        ctx.translate(screenX, screenY);
+        ctx.rotate(remotePlayer.angle);
+        
+        // Cuerpo del jugador
+        ctx.fillStyle = remotePlayer.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, remotePlayer.radius, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Dirección (línea)
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(remotePlayer.radius * 1.5, 0);
+        ctx.stroke();
+        
+        ctx.restore();
+        
+        // Nombre del jugador
+        ctx.fillStyle = '#fff';
+        ctx.font = '14px Orbitron';
+        ctx.textAlign = 'center';
+        ctx.fillText(remotePlayer.displayName, screenX, screenY - remotePlayer.radius - 10);
+        
+        // Barra de vida
+        const barWidth = 50;
+        const barHeight = 5;
+        const healthPercent = remotePlayer.health / remotePlayer.maxHealth;
+        
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.fillRect(screenX - barWidth/2, screenY - remotePlayer.radius - 25, barWidth, barHeight);
+        
+        ctx.fillStyle = healthPercent > 0.5 ? '#0f0' : healthPercent > 0.25 ? '#ff0' : '#f00';
+        ctx.fillRect(screenX - barWidth/2, screenY - remotePlayer.radius - 25, barWidth * healthPercent, barHeight);
+    });
+}
+
+/**
+ * Start multiplayer game
+ */
+function startMultiplayerGame() {
+    console.log('🎮 Starting multiplayer game...');
+    
+    // Establecer estado de conexión
+    multiplayerState.connected = true;
+    
+    // Si recibimos mapa del servidor, cargarlo antes de iniciar
+    if (multiplayerState.mapData && window.gameMapSystem) {
+        console.log('🗺️ Loading map from server data...');
+        window.gameMapSystem.loadMap(multiplayerState.mapData);
+    }
+    
+    // Usar el flujo normal de inicio de juego
+    const userLevel = window.firebaseHandler ? window.firebaseHandler.maxLevelReached : 1;
+    window.startGameFromMenu(userLevel, 'maze');
+    
+    // Ocultar lobby
+    if (window.hideLobbyScreen) {
+        window.hideLobbyScreen();
+    }
+}
+
+/**
+ * End multiplayer match
+ */
+function endMultiplayerMatch() {
+    console.log('🏁 Ending multiplayer match...');
+    
+    remotePlayers.clear();
+    multiplayerState.matchId = null;
+    multiplayerState.playersInMatch = 0;
+    multiplayerState.isMatchmaking = false;
+    
+    // Desconectar del servidor
+    if (networkHandler) {
+        networkHandler.leaveMatch();
+    }
+}
+
+/**
+ * Helper: Linear interpolation
+ */
+function lerp(start, end, t) {
+    return start + (end - start) * t;
+}
+
+/**
+ * Helper: Get random player color
+ */
+function getRandomPlayerColor() {
+    const colors = [
+        '#5EF067', // Verde
+        '#FF6B6B', // Rojo
+        '#4ECDC4', // Cyan
+        '#FFD93D', // Amarillo
+        '#A78BFA', // Púrpura
+        '#FB923C', // Naranja
+        '#F472B6', // Rosa
+        '#60A5FA'  // Azul
+    ];
+    return colors[Math.floor(Math.random() * colors.length)];
+}
+
+// Exportar funciones globalmente
+window.initMultiplayer = initMultiplayer;
+window.syncLocalPlayerState = syncLocalPlayerState;
+window.updateRemotePlayers = updateRemotePlayers;
+window.renderRemotePlayers = renderRemotePlayers;
+window.endMultiplayerMatch = endMultiplayerMatch;
+window.multiplayerState = multiplayerState;

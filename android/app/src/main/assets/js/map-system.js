@@ -1769,6 +1769,99 @@
             return { x: this.width * this.tileSize / 2, y: this.height * this.tileSize / 2 };
         }
 
+        /**
+         * Obtiene spawn positions únicas para multijugador
+         * @param {number} numPlayers - Número de jugadores
+         * @param {number} minDistance - Distancia mínima entre spawns (en tiles)
+         * @returns {Array<{x, y}>} Array de posiciones en coordenadas del mundo
+         */
+        getMultiplayerSpawnPositions(numPlayers, minDistance = 8) {
+            const spawnPositions = [];
+            const usedTiles = new Set();
+            
+            // Función helper para verificar si un tile está lejos de otros spawns
+            const isValidSpawnTile = (tx, ty) => {
+                // Verificar que el tile sea transitable
+                if (!this.isWalkable(tx, ty)) return false;
+                
+                // Verificar distancia mínima con otros spawns
+                for (const pos of spawnPositions) {
+                    const existingTile = this.worldToTile(pos.x, pos.y);
+                    const dist = Math.abs(tx - existingTile.x) + Math.abs(ty - existingTile.y);
+                    if (dist < minDistance) return false;
+                }
+                
+                // Verificar que no esté encerrado (tiene al menos 3 direcciones transitables)
+                let walkableDirections = 0;
+                const directions = [
+                    {dx: 0, dy: -1}, {dx: 1, dy: 0}, 
+                    {dx: 0, dy: 1}, {dx: -1, dy: 0}
+                ];
+                for (const dir of directions) {
+                    const nx = tx + dir.dx;
+                    const ny = ty + dir.dy;
+                    if (nx >= 0 && nx < this.width && ny >= 0 && ny < this.height) {
+                        if (this.isWalkable(nx, ny)) walkableDirections++;
+                    }
+                }
+                
+                return walkableDirections >= 3;
+            };
+            
+            // Intentar usar spawn zones si existen
+            if (this.zones.playerSpawns.length > 0) {
+                // Mezclar spawns para distribución aleatoria
+                const shuffledSpawns = [...this.zones.playerSpawns].sort(() => Math.random() - 0.5);
+                
+                for (const spawn of shuffledSpawns) {
+                    if (spawnPositions.length >= numPlayers) break;
+                    
+                    if (isValidSpawnTile(spawn.x, spawn.y)) {
+                        spawnPositions.push(this.tileToWorld(spawn.x, spawn.y));
+                        usedTiles.add(`${spawn.x},${spawn.y}`);
+                    }
+                }
+            }
+            
+            // Si aún faltan spawns, buscar tiles válidos en el mapa
+            let attempts = 0;
+            const maxAttempts = 1000;
+            
+            while (spawnPositions.length < numPlayers && attempts < maxAttempts) {
+                attempts++;
+                
+                // Generar coordenada aleatoria en el mapa
+                const tx = Math.floor(Math.random() * this.width);
+                const ty = Math.floor(Math.random() * this.height);
+                const tileKey = `${tx},${ty}`;
+                
+                // Evitar tiles ya usados
+                if (usedTiles.has(tileKey)) continue;
+                
+                // Validar tile
+                if (isValidSpawnTile(tx, ty)) {
+                    spawnPositions.push(this.tileToWorld(tx, ty));
+                    usedTiles.add(tileKey);
+                }
+            }
+            
+            // Si no se encontraron suficientes spawns, distribuir en círculo desde el centro
+            while (spawnPositions.length < numPlayers) {
+                const angle = (spawnPositions.length / numPlayers) * Math.PI * 2;
+                const radius = Math.min(this.width, this.height) * this.tileSize / 3;
+                const centerX = (this.width * this.tileSize) / 2;
+                const centerY = (this.height * this.tileSize) / 2;
+                
+                spawnPositions.push({
+                    x: centerX + Math.cos(angle) * radius,
+                    y: centerY + Math.sin(angle) * radius
+                });
+            }
+            
+            console.log(`🎮 Generated ${spawnPositions.length} spawn positions for ${numPlayers} players`);
+            return spawnPositions;
+        }
+
         getRandomEnemySpawnPosition() {
             if (this.zones.enemySpawns.length > 0) {
                 const spawn = this.zones.enemySpawns[Math.floor(Math.random() * this.zones.enemySpawns.length)];
@@ -1780,6 +1873,50 @@
         isInBush(x, y) {
             const tile = this.worldToTile(x, y);
             return this.grid[tile.y] && this.grid[tile.y][tile.x] === TILE_TYPES.BUSH;
+        }
+
+        // ===================================
+        // SERIALIZATION FOR MULTIPLAYER
+        // ===================================
+
+        /**
+         * Serialize map to JSON for server transmission
+         * @returns {Object} Serialized map data
+         */
+        serializeMap() {
+            return {
+                width: this.width,
+                height: this.height,
+                tileSize: this.tileSize,
+                grid: this.grid,
+                zones: this.zones
+            };
+        }
+
+        /**
+         * Deserialize and load map from server data
+         * @param {Object} mapData - Serialized map data
+         */
+        loadMap(mapData) {
+            if (!mapData || !mapData.grid || !mapData.zones) {
+                console.error('❌ Invalid map data received');
+                return false;
+            }
+
+            console.log('🗺️ Loading map from server...');
+            
+            this.width = mapData.width || MAP_WIDTH;
+            this.height = mapData.height || MAP_HEIGHT;
+            this.tileSize = mapData.tileSize || TILE_SIZE;
+            this.grid = mapData.grid;
+            this.zones = mapData.zones;
+
+            console.log('✅ Map loaded from server');
+            console.log(`   - Dimensions: ${this.width}x${this.height}`);
+            console.log(`   - Player spawns: ${this.zones.playerSpawns.length}`);
+            console.log(`   - Enemy spawns: ${this.zones.enemySpawns.length}`);
+            
+            return true;
         }
     }
 

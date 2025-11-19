@@ -330,6 +330,106 @@ class FirebaseHandler {
             }
         }
     }
+
+    /* ===================================
+       MULTIPLAYER - MATCHMAKING
+       ================================== */
+
+    /**
+     * Set user status for matchmaking
+     * @param {string} status - 'idle', 'searching', 'in-match'
+     * @param {number} userLevel - Player level for matchmaking
+     */
+    async setUserStatus(status, userLevel = null) {
+        if (this.isGuestMode || !this.currentUser) {
+            console.log('⚠️ Guest mode - cannot set matchmaking status');
+            return;
+        }
+
+        try {
+            const queueRef = this.db.collection('matchmaking_queue').doc(this.currentUser.uid);
+            
+            if (status === 'searching') {
+                await queueRef.set({
+                    uid: this.currentUser.uid,
+                    displayName: this.currentUser.displayName || 'Player',
+                    photoURL: this.currentUser.photoURL || null,
+                    level: userLevel || this.maxLevelReached,
+                    status: status,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                console.log(`🔍 User set to searching (level: ${userLevel || this.maxLevelReached})`);
+            } else if (status === 'idle') {
+                await queueRef.delete();
+                console.log('💤 User removed from matchmaking queue');
+            } else {
+                await queueRef.update({ status: status });
+                console.log(`🎮 User status updated: ${status}`);
+            }
+        } catch (error) {
+            console.error('❌ Error setting user status:', error);
+        }
+    }
+
+    /**
+     * Get user level for matchmaking
+     */
+    getUserLevel() {
+        return this.maxLevelReached;
+    }
+
+    /**
+     * Get user stats for matchmaking
+     */
+    async getUserStats() {
+        if (this.isGuestMode || !this.currentUser) {
+            return null;
+        }
+
+        try {
+            const docRef = this.db.collection('users').doc(this.currentUser.uid);
+            const doc = await docRef.get();
+            
+            if (doc.exists) {
+                return doc.data().stats || {};
+            }
+            return null;
+        } catch (error) {
+            console.error('❌ Error getting user stats:', error);
+            return null;
+        }
+    }
+
+    /**
+     * Listen for match assignment
+     * @param {Function} callback - Called when match is found with matchId
+     */
+    listenForMatch(callback) {
+        if (this.isGuestMode || !this.currentUser) {
+            console.log('⚠️ Guest mode - cannot listen for matches');
+            return null;
+        }
+
+        const queueRef = this.db.collection('matchmaking_queue').doc(this.currentUser.uid);
+        
+        return queueRef.onSnapshot((doc) => {
+            if (doc.exists) {
+                const data = doc.data();
+                if (data.matchId && data.status === 'matched') {
+                    console.log(`🎯 Match found! Match ID: ${data.matchId}`);
+                    callback(data.matchId, data.serverUrl);
+                }
+            }
+        });
+    }
+
+    /**
+     * Cancel matchmaking search
+     */
+    async cancelMatchmaking() {
+        await this.setUserStatus('idle');
+        console.log('❌ Matchmaking cancelled');
+    }
 }
 
 // Create global instance
