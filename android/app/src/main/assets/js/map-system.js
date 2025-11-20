@@ -11,6 +11,7 @@
     // ===================================
 
     const TILE_SIZE = 64; // pixels per tile
+    const NORTH_WALL_HEIGHT = TILE_SIZE * 0.3; // Altura de la zona norte colisionable (ajusta el porcentaje si lo necesitas)
     const MAP_WIDTH = 35; // tiles (aumentado para más espacio)
     const MAP_HEIGHT = 35; // tiles
 
@@ -988,6 +989,12 @@
                             tileWorldX, tileWorldY, this.tileSize, this.tileSize)) {
                             return { collision: true, tileX: tx, tileY: ty };
                         }
+
+                        // --- NUEVO: Colisión con la franja norte ---
+                        if (this._circleRectCollision(x, y, radius,
+                            tileWorldX, tileWorldY - NORTH_WALL_HEIGHT, this.tileSize, NORTH_WALL_HEIGHT)) {
+                            return { collision: true, tileX: tx, tileY: ty, northWall: true };
+                        }
                     }
                 }
             }
@@ -996,14 +1003,18 @@
         }
 
         _circleRectCollision(cx, cy, radius, rx, ry, rw, rh) {
-            // Find closest point on rectangle to circle center
+            // Encuentra el punto más cercano del rectángulo al centro del círculo
             const closestX = Math.max(rx, Math.min(cx, rx + rw));
             const closestY = Math.max(ry, Math.min(cy, ry + rh));
 
             const distX = cx - closestX;
             const distY = cy - closestY;
+            const distSq = distX * distX + distY * distY;
 
-            return (distX * distX + distY * distY) < (radius * radius);
+            // Permitir que el jugador se acerque más: solo bloquear si el círculo entra más de un 20% en el tile
+            const minAllowed = radius * 0.8; // Permite que el borde esté a 20% del radio dentro del muro
+
+            return distSq < (minAllowed * minAllowed);
         }
 
         /**

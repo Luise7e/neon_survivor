@@ -599,8 +599,9 @@
         }
 
             // Cara superior (top) - negro provisional
+            ctx.save()
             ctx.fillStyle = '#000000';
-            //ctx.globalAlpha = 0.4
+            ctx.globalAlpha = 0.4
             ctx.beginPath();
             ctx.moveTo(vertices[0].x, vertices[0].y - height);
             ctx.lineTo(vertices[1].x, vertices[1].y - height);
@@ -608,6 +609,8 @@
             ctx.lineTo(vertices[3].x, vertices[3].y - height);
             ctx.closePath();
             ctx.fill();
+            ctx.restore()
+
 
             // Indicador de muro destructible
             if (isDestructible) {

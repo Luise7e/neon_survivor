@@ -1,33 +1,23 @@
 plugins {
     id 'com.android.application'
-    id 'com.google.gms.google-services'
 }
 
 android {
-    namespace 'com.luise7e.neonsurvivor'
+    namespace 'com.neonsurvivor.game'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.luise7e.neonsurvivor"
+        applicationId "com.neonsurvivor.game"
         minSdk 21
         targetSdk 35
-    versionCode 17
-    versionName "4.0.2"
+        versionCode 16
+        versionName "4.0.1"
 
         multiDexEnabled true
     }
 
-    signingConfigs {
-        release {
-            storeFile file('../key_store/keystore')
-            storePassword 'NeonSurvivor2025!'
-            keyAlias 'neon-survivor'
-            keyPassword 'NeonSurvivor2025!'
-        }
-    }
     buildTypes {
         release {
-            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -48,8 +38,4 @@ android {
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.gms:play-services-ads:23.2.0'
-    implementation 'org.nanohttpd:nanohttpd:2.3.1'
-    implementation 'androidx.browser:browser:1.7.0'
-    implementation 'com.google.firebase:firebase-auth:22.3.1'
-    implementation 'com.google.android.gms:play-services-auth:21.0.0'
 }
